@@ -1,0 +1,1011 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Bio-Wasteland: The Swarm</title>
+    <style>
+        body { 
+            margin: 0; 
+            overflow: hidden; 
+            background-color: #000; 
+            font-family: 'Courier New', monospace; 
+            user-select: none; 
+        }
+        
+        #ui-layer {
+            position: absolute; 
+            top: 0; 
+            left: 0; 
+            width: 100%; 
+            height: 100%; 
+            pointer-events: none;
+        }
+
+        #hud {
+            position: absolute; 
+            bottom: 20px; 
+            left: 20px; 
+            background: rgba(20, 0, 0, 0.9);
+            padding: 20px; 
+            border: 3px solid #ff0055; 
+            color: #ff0055;
+            width: 320px; 
+            box-shadow: 0 0 20px #ff0055;
+            font-weight: bold; 
+            font-size: 18px;
+            border-radius: 5px;
+        }
+
+        #weapon-display {
+            position: absolute;
+            bottom: 20px;
+            right: 20px;
+            background: rgba(20, 0, 0, 0.9);
+            padding: 20px;
+            border: 3px solid #ffaa00;
+            color: #ffaa00;
+            box-shadow: 0 0 20px #ffaa00;
+            font-weight: bold;
+            font-size: 18px;
+            border-radius: 5px;
+            text-align: right;
+        }
+        
+        #crosshair {
+            position: absolute; 
+            top: 50%; 
+            left: 50%; 
+            width: 24px; 
+            height: 24px;
+            background: transparent; 
+            border: 3px solid #00ff00; 
+            border-radius: 50%;
+            transform: translate(-50%, -50%); 
+            z-index: 5;
+            box-shadow: 0 0 10px #00ff00;
+        }
+
+        #crosshair::before {
+            content: '';
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 4px;
+            height: 4px;
+            background: #00ff00;
+            border-radius: 50%;
+            transform: translate(-50%, -50%);
+        }
+
+        #start-screen {
+            position: absolute; 
+            top: 0; 
+            left: 0; 
+            width: 100%; 
+            height: 100%;
+            background: linear-gradient(135deg, rgba(20,0,0,0.95), rgba(80,0,40,0.95)); 
+            display: flex; 
+            flex-direction: column; 
+            justify-content: center; 
+            align-items: center;
+            pointer-events: auto; 
+            z-index: 10; 
+            cursor: pointer;
+        }
+        
+        h1 { 
+            color: #ff0055; 
+            text-shadow: 0 0 40px red, 0 0 20px #ff0055; 
+            font-size: 90px; 
+            margin: 0;
+            letter-spacing: 8px;
+        }
+
+        h3 {
+            color: #ffaaaa;
+            font-size: 24px;
+            margin: 20px;
+            text-shadow: 0 0 10px #ff0055;
+        }
+        
+        .btn {
+            padding: 20px 60px; 
+            font-size: 28px; 
+            background: linear-gradient(135deg, #ff0055, #ff3377); 
+            color: white; 
+            text-transform: uppercase; 
+            font-weight: bold; 
+            border-radius: 8px; 
+            margin-top: 30px;
+            animation: pulse 1.5s infinite;
+            box-shadow: 0 5px 30px rgba(255,0,85,0.5);
+            pointer-events: auto;
+            cursor: pointer;
+        }
+        
+        @keyframes pulse { 
+            0% { transform: scale(1); } 
+            50% { transform: scale(1.08); } 
+            100% { transform: scale(1); } 
+        }
+
+        .stat-bar {
+            width: 100%;
+            height: 8px;
+            background: rgba(100, 0, 0, 0.5);
+            border-radius: 4px;
+            margin-top: 8px;
+            overflow: hidden;
+        }
+
+        .stat-fill {
+            height: 100%;
+            background: linear-gradient(90deg, #ff0055, #ff3377);
+            transition: width 0.3s;
+            box-shadow: 0 0 10px #ff0055;
+        }
+    </style>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+</head>
+<body>
+
+    <div id="ui-layer">
+        <div id="crosshair"></div>
+        <div id="hud">
+            BIO-HAZARD LEVEL: <span style="color: #ffff00;">CRITICAL</span><br>
+            <hr style="border-color: #ff0055; margin: 10px 0;">
+            HP: <span id="hp">100</span>%
+            <div class="stat-bar"><div id="hp-bar" class="stat-fill" style="width: 100%;"></div></div>
+            KILLS: <span id="score">0</span> | WAVE: <span id="wave">1</span>
+        </div>
+        
+        <div id="weapon-display">
+            WEAPON: <span id="weapon-name">PLASMA RIFLE</span><br>
+            DAMAGE: <span id="weapon-damage">1</span>x<br>
+            FIRE RATE: <span id="weapon-rate">NORMAL</span>
+        </div>
+        
+        <div id="start-screen">
+            <h1>BIO-WASTELAND</h1>
+            <h3>⚠️ PATHOGEN OUTBREAK ⚠️</h3>
+            <div class="btn">⚔️ ENGAGE HOSTILES ⚔️</div>
+        </div>
+    </div>
+
+    <script>
+        // --- AUDIO ---
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        
+        function playSound(freq, duration, type = 'sine', volume = 0.1) {
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.type = type;
+            osc.frequency.value = freq;
+            gain.gain.value = volume;
+            osc.start();
+            gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+            osc.stop(audioCtx.currentTime + duration);
+        }
+
+        // --- VARIABLES ---
+        let pitch = 0; 
+        let yaw = 0;   
+        const SENSITIVITY = 0.002;
+        const PLAYER_SPEED = 40;
+        const ENEMY_SPEED = 12;
+        
+        let camera, scene, renderer;
+        let playerContainer, playerModel, playerParts = {};
+        let moveForward = false, moveBackward = false, moveLeft = false, moveRight = false;
+        let prevTime = performance.now();
+        let projectiles = [];
+        let enemies = [];
+        let particles = [];
+        let walkCycle = 0;
+        let isGameActive = false;
+        let health = 100;
+        let score = 0;
+        let wave = 1;
+        let weaponLevel = 1;
+        let weaponDamage = 1;
+        let fireRate = 500;
+        let lastShot = 0;
+        let powerups = [];
+
+        init();
+        animate();
+
+        function init() {
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x2a1a1a);
+            scene.fog = new THREE.Fog(0x3a2a2a, 50, 200);
+
+            camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.1, 1000);
+
+            // Eerie lighting
+            const ambient = new THREE.AmbientLight(0xaa6666, 1.5); 
+            scene.add(ambient);
+            
+            const redLight = new THREE.PointLight(0xff6666, 4, 150);
+            redLight.position.set(0, 80, 0);
+            scene.add(redLight);
+
+            const redLight2 = new THREE.PointLight(0xff8866, 3, 120);
+            redLight2.position.set(80, 50, 80);
+            scene.add(redLight2);
+
+            const redLight3 = new THREE.PointLight(0xff8866, 3, 120);
+            redLight3.position.set(-80, 50, -80);
+            scene.add(redLight3);
+            
+            // Additional bright lights
+            const light4 = new THREE.PointLight(0xffaa88, 2.5, 100);
+            light4.position.set(50, 40, -50);
+            scene.add(light4);
+            
+            const light5 = new THREE.PointLight(0xffaa88, 2.5, 100);
+            light5.position.set(-50, 40, 50);
+            scene.add(light5);
+
+            createPlayer();
+            createUpsideDownWorld();
+            createBuildings();
+
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            document.body.appendChild(renderer.domElement);
+
+            const startBtn = document.querySelector('.btn');
+            startBtn.addEventListener('click', startGame);
+
+            document.addEventListener('mousemove', onMouseMove);
+            document.addEventListener('keydown', onKeyDown);
+            document.addEventListener('keyup', onKeyUp);
+            document.addEventListener('mousedown', shoot);
+            window.addEventListener('resize', onWindowResize);
+        }
+
+        function startGame() {
+            audioCtx.resume();
+            document.getElementById('start-screen').style.display = 'none';
+            isGameActive = true;
+            document.body.requestPointerLock();
+            
+            // Spawn initial enemies immediately
+            for(let i = 0; i < 3; i++) {
+                setTimeout(() => spawnEnemy(), i * 500);
+            }
+            
+            // Continue spawning
+            setInterval(spawnEnemy, 4000);
+        }
+
+        function createPlayer() {
+            playerContainer = new THREE.Group();
+            scene.add(playerContainer);
+            playerModel = new THREE.Group();
+            playerContainer.add(playerModel);
+
+            const armorMat = new THREE.MeshStandardMaterial({ 
+                color: 0x555555, 
+                metalness: 0.7, 
+                roughness: 0.3,
+                emissive: 0x002200,
+                emissiveIntensity: 0.2
+            });
+            
+            const torso = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.8, 0.8), armorMat);
+            torso.position.y = 2.8; 
+            playerModel.add(torso);
+            
+            const head = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.8, 0.8), armorMat);
+            head.position.y = 1.4; 
+            torso.add(head);
+            
+            const visor = new THREE.Mesh(
+                new THREE.BoxGeometry(0.72, 0.25, 0.6), 
+                new THREE.MeshBasicMaterial({ color: 0x00ff00 })
+            );
+            visor.position.set(0, 0.1, 0.25); 
+            head.add(visor);
+
+            const legGeo = new THREE.BoxGeometry(0.5, 1.8, 0.5);
+            const legL = new THREE.Mesh(legGeo, armorMat); 
+            legL.position.set(-0.4, -1.8, 0); 
+            torso.add(legL); 
+            playerParts.legL = legL;
+            
+            const legR = new THREE.Mesh(legGeo, armorMat); 
+            legR.position.set(0.4, -1.8, 0); 
+            torso.add(legR); 
+            playerParts.legR = legR;
+            
+            const armGeo = new THREE.BoxGeometry(0.4, 1.6, 0.4);
+            const armL = new THREE.Mesh(armGeo, armorMat); 
+            armL.position.set(-0.9, 0.5, 0); 
+            torso.add(armL); 
+            playerParts.armL = armL;
+            
+            const armR = new THREE.Mesh(armGeo, armorMat); 
+            armR.position.set(0.9, 0.5, 0.4); 
+            armR.rotation.x = -1.5; 
+            torso.add(armR);
+
+            const gun = new THREE.Group();
+            const gBody = new THREE.Mesh(
+                new THREE.BoxGeometry(0.2, 0.3, 2.5), 
+                new THREE.MeshStandardMaterial({ color: 0x222222, metalness: 0.8 })
+            );
+            gBody.position.z = 0.5; 
+            gun.add(gBody);
+            
+            const coil = new THREE.Mesh(
+                new THREE.BoxGeometry(0.25, 0.25, 1), 
+                new THREE.MeshBasicMaterial({ color: 0xffff00 })
+            );
+            coil.position.z = 0.5; 
+            gun.add(coil);
+            
+            gun.position.set(0, -0.6, 0); 
+            armR.add(gun); 
+            playerParts.gun = gun;
+
+            // Player flashlight
+            const flashlight = new THREE.SpotLight(0x00ffaa, 3, 60, Math.PI / 5, 0.5);
+            flashlight.position.set(0, 3, 0);
+            playerContainer.add(flashlight);
+            const target = new THREE.Object3D();
+            scene.add(target);
+            flashlight.target = target;
+            playerParts.flashlight = flashlight;
+            playerParts.flashlightTarget = target;
+        }
+
+        function createUpsideDownWorld() {
+            // Fleshy ground with veins
+            const groundGeo = new THREE.PlaneGeometry(1000, 1000, 60, 60);
+            const vertices = groundGeo.attributes.position.array;
+            for(let i = 0; i < vertices.length; i += 3) {
+                vertices[i + 2] = Math.sin(vertices[i] * 0.1) * Math.cos(vertices[i + 1] * 0.1) * 3;
+            }
+            groundGeo.computeVertexNormals();
+            
+            const ground = new THREE.Mesh(
+                groundGeo, 
+                new THREE.MeshStandardMaterial({ 
+                    color: 0x330011, 
+                    roughness: 0.9,
+                    emissive: 0x220011,
+                    emissiveIntensity: 0.3
+                })
+            );
+            ground.rotation.x = -Math.PI/2;
+            scene.add(ground);
+
+            // Pulsating veins on ground
+            for(let i = 0; i < 40; i++) {
+                const veinGeo = new THREE.CylinderGeometry(0.3, 0.3, 200, 8);
+                const vein = new THREE.Mesh(
+                    veinGeo,
+                    new THREE.MeshBasicMaterial({ 
+                        color: 0xff0033,
+                        transparent: true,
+                        opacity: 0.6
+                    })
+                );
+                vein.position.set(
+                    (Math.random() - 0.5) * 800,
+                    0.2,
+                    (Math.random() - 0.5) * 800
+                );
+                vein.rotation.z = Math.PI / 2;
+                vein.rotation.y = Math.random() * Math.PI;
+                scene.add(vein);
+            }
+
+            // Organic pillars
+            for(let i = 0; i < 60; i++) {
+                const height = 10 + Math.random() * 30;
+                const pillar = new THREE.Mesh(
+                    new THREE.CylinderGeometry(1 + Math.random() * 3, 2 + Math.random() * 4, height, 8),
+                    new THREE.MeshStandardMaterial({ 
+                        color: 0x441122,
+                        roughness: 0.8,
+                        emissive: 0x330011,
+                        emissiveIntensity: 0.2
+                    })
+                );
+                pillar.position.set(
+                    (Math.random() - 0.5) * 900,
+                    height / 2,
+                    (Math.random() - 0.5) * 900
+                );
+                pillar.rotation.z = (Math.random() - 0.5) * 0.3;
+                scene.add(pillar);
+
+                // Add glowing caps
+                const cap = new THREE.Mesh(
+                    new THREE.SphereGeometry(2, 8, 8),
+                    new THREE.MeshBasicMaterial({ 
+                        color: 0xff0055,
+                        transparent: true,
+                        opacity: 0.7
+                    })
+                );
+                cap.position.copy(pillar.position);
+                cap.position.y += height / 2 + 1;
+                scene.add(cap);
+            }
+
+            // Floating spores/particles
+            for(let i = 0; i < 80; i++) {
+                const spore = new THREE.Mesh(
+                    new THREE.SphereGeometry(0.3 + Math.random() * 0.5),
+                    new THREE.MeshBasicMaterial({ 
+                        color: 0xff6699,
+                        transparent: true,
+                        opacity: 0.4
+                    })
+                );
+                spore.position.set(
+                    (Math.random() - 0.5) * 800,
+                    5 + Math.random() * 20,
+                    (Math.random() - 0.5) * 800
+                );
+                spore.userData = { 
+                    floatSpeed: 0.5 + Math.random() * 1,
+                    floatOffset: Math.random() * Math.PI * 2
+                };
+                scene.add(spore);
+                particles.push(spore);
+            }
+        }
+
+        function createBuildings() {
+            // Create various building structures for cover
+            const buildingPositions = [
+                {x: 50, z: 50}, {x: -50, z: 50}, {x: 50, z: -50}, {x: -50, z: -50},
+                {x: 100, z: 0}, {x: -100, z: 0}, {x: 0, z: 100}, {x: 0, z: -100},
+                {x: 80, z: 80}, {x: -80, z: -80}, {x: 80, z: -80}, {x: -80, z: 80}
+            ];
+            
+            buildingPositions.forEach((pos, i) => {
+                const buildingType = i % 3;
+                
+                if(buildingType === 0) {
+                    // Tall tower
+                    const tower = new THREE.Mesh(
+                        new THREE.BoxGeometry(12, 40, 12),
+                        new THREE.MeshStandardMaterial({ 
+                            color: 0x554444,
+                            roughness: 0.8,
+                            metalness: 0.2
+                        })
+                    );
+                    tower.position.set(pos.x, 20, pos.z);
+                    tower.castShadow = true;
+                    tower.receiveShadow = true;
+                    scene.add(tower);
+                    
+                    // Glowing windows
+                    for(let i = 0; i < 6; i++) {
+                        const window = new THREE.Mesh(
+                            new THREE.BoxGeometry(8, 3, 0.5),
+                            new THREE.MeshBasicMaterial({ color: 0xff6600 })
+                        );
+                        window.position.set(pos.x, 8 + i * 6, pos.z + 6.1);
+                        scene.add(window);
+                    }
+                } else if(buildingType === 1) {
+                    // Wide bunker
+                    const bunker = new THREE.Mesh(
+                        new THREE.BoxGeometry(25, 15, 20),
+                        new THREE.MeshStandardMaterial({ 
+                            color: 0x665555,
+                            roughness: 0.9
+                        })
+                    );
+                    bunker.position.set(pos.x, 7.5, pos.z);
+                    bunker.castShadow = true;
+                    bunker.receiveShadow = true;
+                    scene.add(bunker);
+                    
+                    // Doorway
+                    const door = new THREE.Mesh(
+                        new THREE.BoxGeometry(5, 10, 1),
+                        new THREE.MeshBasicMaterial({ color: 0x000000 })
+                    );
+                    door.position.set(pos.x, 5, pos.z + 10.1);
+                    scene.add(door);
+                } else {
+                    // Industrial structure with pipes
+                    const main = new THREE.Mesh(
+                        new THREE.BoxGeometry(18, 25, 18),
+                        new THREE.MeshStandardMaterial({ 
+                            color: 0x776655,
+                            roughness: 0.7,
+                            metalness: 0.5
+                        })
+                    );
+                    main.position.set(pos.x, 12.5, pos.z);
+                    scene.add(main);
+                    
+                    // Pipes
+                    for(let i = 0; i < 4; i++) {
+                        const pipe = new THREE.Mesh(
+                            new THREE.CylinderGeometry(1.5, 1.5, 30),
+                            new THREE.MeshStandardMaterial({ 
+                                color: 0x887766,
+                                metalness: 0.8
+                            })
+                        );
+                        const angle = (i / 4) * Math.PI * 2;
+                        pipe.position.set(
+                            pos.x + Math.cos(angle) * 10,
+                            15,
+                            pos.z + Math.sin(angle) * 10
+                        );
+                        scene.add(pipe);
+                    }
+                }
+            });
+        }
+
+        function spawnPowerup(position) {
+            const powerup = new THREE.Group();
+            
+            // Rotating crystal
+            const crystal = new THREE.Mesh(
+                new THREE.OctahedronGeometry(1.5),
+                new THREE.MeshBasicMaterial({ 
+                    color: 0xffaa00,
+                    transparent: true,
+                    opacity: 0.9
+                })
+            );
+            powerup.add(crystal);
+            
+            // Outer glow
+            const glow = new THREE.Mesh(
+                new THREE.OctahedronGeometry(2),
+                new THREE.MeshBasicMaterial({ 
+                    color: 0xffaa00,
+                    transparent: true,
+                    opacity: 0.3
+                })
+            );
+            powerup.add(glow);
+            
+            // Particles ring
+            for(let i = 0; i < 8; i++) {
+                const particle = new THREE.Mesh(
+                    new THREE.SphereGeometry(0.2),
+                    new THREE.MeshBasicMaterial({ color: 0xffff00 })
+                );
+                const angle = (i / 8) * Math.PI * 2;
+                particle.position.set(Math.cos(angle) * 2, 0, Math.sin(angle) * 2);
+                powerup.add(particle);
+            }
+            
+            powerup.position.copy(position);
+            powerup.position.y = 2;
+            powerup.userData = { 
+                type: 'weapon_upgrade',
+                rotation: 0,
+                bob: 0
+            };
+            
+            scene.add(powerup);
+            powerups.push(powerup);
+        }
+
+        function upgradeWeapon() {
+            weaponLevel++;
+            weaponDamage = weaponLevel;
+            
+            // Update fire rate
+            if(weaponLevel === 2) {
+                fireRate = 400;
+                document.getElementById('weapon-name').textContent = 'PLASMA RIFLE II';
+                document.getElementById('weapon-rate').textContent = 'FAST';
+            } else if(weaponLevel === 3) {
+                fireRate = 250;
+                document.getElementById('weapon-name').textContent = 'PLASMA CANNON';
+                document.getElementById('weapon-rate').textContent = 'RAPID';
+            } else if(weaponLevel >= 4) {
+                fireRate = 150;
+                document.getElementById('weapon-name').textContent = 'DEVASTATOR';
+                document.getElementById('weapon-rate').textContent = 'ULTRA';
+            }
+            
+            document.getElementById('weapon-damage').textContent = weaponDamage;
+            
+            // Visual feedback
+            playSound(1200, 0.3, 'sine', 0.1);
+            
+            // Change gun color
+            playerParts.gun.children.forEach(child => {
+                if(child.material) {
+                    if(weaponLevel === 2) child.material.color.setHex(0x4444ff);
+                    else if(weaponLevel === 3) child.material.color.setHex(0xff4444);
+                    else if(weaponLevel >= 4) child.material.color.setHex(0xff00ff);
+                }
+            });
+        }
+
+        function spawnEnemy() {
+            if(!isGameActive) return;
+            
+            const enemy = new THREE.Group();
+            
+            // Glowing orb body
+            const bodyGeo = new THREE.SphereGeometry(2, 16, 16);
+            const body = new THREE.Mesh(
+                bodyGeo,
+                new THREE.MeshBasicMaterial({ 
+                    color: 0xff00ff,
+                    transparent: true,
+                    opacity: 0.9
+                })
+            );
+            enemy.add(body);
+            enemy.body = body;
+
+            // Outer glow
+            const glow = new THREE.Mesh(
+                new THREE.SphereGeometry(2.5, 16, 16),
+                new THREE.MeshBasicMaterial({ 
+                    color: 0xff00ff,
+                    transparent: true,
+                    opacity: 0.3
+                })
+            );
+            enemy.add(glow);
+            enemy.glow = glow;
+
+            // Evil eyes
+            const eyeGeo = new THREE.SphereGeometry(0.4, 8, 8);
+            const eyeMat = new THREE.MeshBasicMaterial({ color: 0xff0000 });
+            
+            const leftEye = new THREE.Mesh(eyeGeo, eyeMat);
+            leftEye.position.set(-0.7, 0.5, 1.5);
+            enemy.add(leftEye);
+            
+            const rightEye = new THREE.Mesh(eyeGeo, eyeMat);
+            rightEye.position.set(0.7, 0.5, 1.5);
+            enemy.add(rightEye);
+
+            // Pupil glow
+            const pupilGeo = new THREE.SphereGeometry(0.2, 8, 8);
+            const pupilMat = new THREE.MeshBasicMaterial({ color: 0xffff00 });
+            
+            const leftPupil = new THREE.Mesh(pupilGeo, pupilMat);
+            leftPupil.position.set(-0.7, 0.5, 1.8);
+            enemy.add(leftPupil);
+            
+            const rightPupil = new THREE.Mesh(pupilGeo, pupilMat);
+            rightPupil.position.set(0.7, 0.5, 1.8);
+            enemy.add(rightPupil);
+
+            // Jagged mouth
+            const mouthGeo = new THREE.BoxGeometry(1.5, 0.3, 0.3);
+            const mouth = new THREE.Mesh(
+                mouthGeo,
+                new THREE.MeshBasicMaterial({ color: 0x000000 })
+            );
+            mouth.position.set(0, -0.3, 1.6);
+            enemy.add(mouth);
+
+            // Teeth
+            for(let i = 0; i < 5; i++) {
+                const tooth = new THREE.Mesh(
+                    new THREE.ConeGeometry(0.1, 0.4, 4),
+                    new THREE.MeshBasicMaterial({ color: 0xffffff })
+                );
+                tooth.position.set(-0.6 + i * 0.3, -0.1, 1.6);
+                tooth.rotation.x = Math.PI;
+                enemy.add(tooth);
+            }
+
+            // Spawn in a circle around player
+            const angle = Math.random() * Math.PI * 2;
+            const distance = 60 + Math.random() * 40;
+            const spawnX = playerContainer.position.x + Math.cos(angle) * distance;
+            const spawnZ = playerContainer.position.z + Math.sin(angle) * distance;
+            const spawnY = 3 + Math.random() * 5;
+
+            enemy.position.set(spawnX, spawnY, spawnZ);
+            enemy.userData = { 
+                health: 3,
+                wobble: Math.random() * Math.PI * 2,
+                floatOffset: Math.random() * Math.PI * 2
+            };
+            
+            scene.add(enemy);
+            enemies.push(enemy);
+        }
+
+        function shoot() {
+            if(!isGameActive) return;
+            
+            const now = performance.now();
+            if(now - lastShot < fireRate) return;
+            lastShot = now;
+            
+            playSound(800, 0.1, 'square', 0.05);
+            
+            const bullet = new THREE.Mesh(
+                new THREE.SphereGeometry(0.3), 
+                new THREE.MeshBasicMaterial({ color: 0xffff00 })
+            );
+            
+            const weaponPos = new THREE.Vector3();
+            playerParts.gun.getWorldPosition(weaponPos);
+            bullet.position.copy(weaponPos);
+            bullet.position.y = playerContainer.position.y + 3;
+            
+            const dir = new THREE.Vector3(0, 0, -1);
+            dir.applyEuler(new THREE.Euler(pitch, yaw, 0, 'YXZ'));
+            dir.normalize();
+
+            bullet.userData = { velocity: dir.multiplyScalar(80) };
+            
+            // Tracer effect
+            const trail = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.1, 0.1, 2),
+                new THREE.MeshBasicMaterial({ color: 0xffff00, transparent: true, opacity: 0.6 })
+            );
+            trail.rotation.x = Math.PI / 2;
+            bullet.add(trail);
+            
+            scene.add(bullet);
+            projectiles.push(bullet);
+            
+            // Muzzle flash
+            for(let i = 0; i < 8; i++) {
+                const flash = new THREE.Mesh(
+                    new THREE.SphereGeometry(0.2),
+                    new THREE.MeshBasicMaterial({ color: 0xffaa00 })
+                );
+                flash.position.copy(bullet.position);
+                flash.userData = {
+                    velocity: new THREE.Vector3(
+                        (Math.random() - 0.5) * 5,
+                        (Math.random() - 0.5) * 5,
+                        (Math.random() - 0.5) * 5
+                    ),
+                    life: 0.3
+                };
+                scene.add(flash);
+                particles.push(flash);
+            }
+            
+            playerParts.gun.position.z = -0.3;
+            setTimeout(() => { playerParts.gun.position.z = 0; }, 100);
+        }
+
+        function createExplosion(pos) {
+            for(let i = 0; i < 20; i++) {
+                const particle = new THREE.Mesh(
+                    new THREE.SphereGeometry(0.3),
+                    new THREE.MeshBasicMaterial({ color: 0xff00ff })
+                );
+                particle.position.copy(pos);
+                particle.userData = {
+                    velocity: new THREE.Vector3(
+                        (Math.random() - 0.5) * 8,
+                        (Math.random() - 0.5) * 8,
+                        (Math.random() - 0.5) * 8
+                    ),
+                    life: 1.0
+                };
+                scene.add(particle);
+                particles.push(particle);
+            }
+        }
+
+        function onMouseMove(e) {
+            if (!document.pointerLockElement || !isGameActive) return;
+            yaw -= e.movementX * SENSITIVITY;
+            pitch -= e.movementY * SENSITIVITY;
+            pitch = Math.max(-Math.PI / 3, Math.min(Math.PI / 3, pitch));
+        }
+
+        function onKeyDown(e) {
+            switch(e.code) {
+                case 'KeyW': moveForward = true; break;
+                case 'KeyS': moveBackward = true; break;
+                case 'KeyA': moveLeft = true; break;
+                case 'KeyD': moveRight = true; break;
+            }
+        }
+
+        function onKeyUp(e) {
+            switch(e.code) {
+                case 'KeyW': moveForward = false; break;
+                case 'KeyS': moveBackward = false; break;
+                case 'KeyA': moveLeft = false; break;
+                case 'KeyD': moveRight = false; break;
+            }
+        }
+
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            
+            if(isGameActive) {
+                const time = performance.now();
+                const delta = (time - prevTime) / 1000;
+                
+                const dir = new THREE.Vector3(0, 0, -1).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw); 
+                const right = new THREE.Vector3(1, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw); 
+
+                const speed = PLAYER_SPEED * delta;
+                let moving = false;
+                if(moveForward) { playerContainer.position.addScaledVector(dir, speed); moving = true; }
+                if(moveBackward) { playerContainer.position.addScaledVector(dir, -speed); moving = true; }
+                if(moveLeft) { playerContainer.position.addScaledVector(right, -speed); moving = true; }
+                if(moveRight) { playerContainer.position.addScaledVector(right, speed); moving = true; }
+
+                playerModel.rotation.y = yaw + Math.PI; 
+                if(moving) {
+                    walkCycle += delta * 15;
+                    playerParts.legL.rotation.x = Math.sin(walkCycle); 
+                    playerParts.legR.rotation.x = Math.sin(walkCycle + Math.PI);
+                    playerParts.armL.rotation.x = Math.sin(walkCycle + Math.PI) * 0.5;
+                }
+
+                // Update flashlight
+                const flashDir = new THREE.Vector3(0, 0, -1);
+                flashDir.applyEuler(new THREE.Euler(pitch, yaw, 0, 'YXZ'));
+                playerParts.flashlightTarget.position.copy(playerContainer.position).add(flashDir.multiplyScalar(20));
+
+                // Camera
+                const camDist = 12; 
+                const camHeight = 6;
+                const camX = playerContainer.position.x + Math.sin(yaw) * Math.cos(pitch) * camDist;
+                const camZ = playerContainer.position.z + Math.cos(yaw) * Math.cos(pitch) * camDist;
+                const camY = playerContainer.position.y + camHeight + Math.sin(pitch) * 8; 
+                camera.position.set(camX, camY, camZ);
+                camera.lookAt(playerContainer.position.x, playerContainer.position.y + 3, playerContainer.position.z);
+
+                // Projectiles
+                for(let i = projectiles.length - 1; i >= 0; i--) {
+                    let b = projectiles[i]; 
+                    b.position.add(b.userData.velocity.clone().multiplyScalar(delta));
+                    b.lookAt(b.position.clone().add(b.userData.velocity));
+                    
+                    if(b.position.distanceTo(playerContainer.position) > 200) { 
+                        scene.remove(b); 
+                        projectiles.splice(i, 1); 
+                    }
+                }
+
+                // Particles (floating spores and effects)
+                for(let i = particles.length - 1; i >= 0; i--) {
+                    let p = particles[i];
+                    
+                    if(p.userData.life !== undefined) {
+                        // Explosion particles
+                        p.position.add(p.userData.velocity.clone().multiplyScalar(delta));
+                        p.userData.velocity.y -= 9.8 * delta;
+                        p.userData.life -= delta * 2;
+                        p.scale.setScalar(Math.max(0, p.userData.life));
+                        
+                        if(p.userData.life <= 0) {
+                            scene.remove(p);
+                            particles.splice(i, 1);
+                        }
+                    } else if(p.userData.floatSpeed) {
+                        // Floating spores
+                        p.position.y += Math.sin(time * 0.001 * p.userData.floatSpeed + p.userData.floatOffset) * delta * 2;
+                        p.rotation.x += delta;
+                        p.rotation.y += delta * 0.5;
+                    }
+                }
+
+                // Enemies
+                for(let i = enemies.length - 1; i >= 0; i--) {
+                    let e = enemies[i];
+                    
+                    // Chase player
+                    let d = new THREE.Vector3().subVectors(playerContainer.position, e.position);
+                    const dist = d.length();
+                    d.normalize();
+                    e.position.addScaledVector(d, ENEMY_SPEED * delta);
+                    e.lookAt(playerContainer.position);
+                    
+                    // Bobbing animation
+                    e.userData.wobble += delta * 3;
+                    e.userData.floatOffset += delta * 2;
+                    e.position.y = 5 + Math.sin(e.userData.floatOffset) * 2;
+                    e.rotation.y += delta;
+                    
+                    // Pulsing glow
+                    const pulse = 1 + Math.sin(e.userData.wobble) * 0.2;
+                    e.glow.scale.setScalar(pulse);
+                    
+                    // Collision with player
+                    if(dist < 4) {
+                        health -= 5;
+                        playSound(100, 0.3, 'sawtooth', 0.15);
+                        document.getElementById('hp').innerText = Math.floor(health);
+                        document.getElementById('hp-bar').style.width = health + '%';
+                        scene.remove(e);
+                        enemies.splice(i, 1);
+                        
+                        if(health <= 0) { 
+                            isGameActive = false; 
+                            document.exitPointerLock(); 
+                            alert(`INFECTED!\n\nFinal Score: ${score}\nWave: ${wave}`); 
+                            location.reload(); 
+                        }
+                        continue;
+                    }
+                    
+                    // Collision with bullets
+                    for(let j = projectiles.length - 1; j >= 0; j--) {
+                        if(e.position.distanceTo(projectiles[j].position) < 3) {
+                            e.userData.health -= weaponDamage;
+                            
+                            if(e.userData.health <= 0) {
+                                playSound(200, 0.2, 'square', 0.08);
+                                createExplosion(e.position);
+                                
+                                // Chance to spawn powerup
+                                if(Math.random() < 0.15) {
+                                    spawnPowerup(e.position);
+                                }
+                                
+                                scene.remove(e);
+                                enemies.splice(i, 1);
+                                score++;
+                                document.getElementById('score').textContent = score;
+                                
+                                if(score % 10 === 0) {
+                                    wave++;
+                                    document.getElementById('wave').textContent = wave;
+                                }
+                            }
+                            
+                            scene.remove(projectiles[j]);
+                            projectiles.splice(j, 1);
+                            break;
+                        }
+                    }
+                }
+                
+                // Powerups
+                for(let i = powerups.length - 1; i >= 0; i--) {
+                    let p = powerups[i];
+                    
+                    // Animate powerup
+                    p.userData.rotation += delta * 2;
+                    p.userData.bob += delta * 3;
+                    p.rotation.y = p.userData.rotation;
+                    p.position.y = 2 + Math.sin(p.userData.bob) * 0.5;
+                    
+                    // Check collection
+                    if(p.position.distanceTo(playerContainer.position) < 3) {
+                        upgradeWeapon();
+                        scene.remove(p);
+                        powerups.splice(i, 1);
+                    }
+                }
+                
+                prevTime = time;
+            }
+            
+            renderer.render(scene, camera);
+        }
+    </script>
+</body>
+</html>
